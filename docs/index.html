@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>捐款統計報表</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 頂部列 -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-badge" aria-hidden="true">帳</div>
+          <div>
+            <h1 id="report-title" class="brand-title">捐款統計報表</h1>
+            <div class="brand-meta">
+              <span id="source-badge" class="status-pill status-demo">載入中...</span>
+              <span id="updated-at" class="meta-text">尚未同步</span>
+            </div>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" id="btn-refresh" class="btn btn-light" title="向 Google 試算表重新抓取最新資料">
+            重新整理
+          </button>
+          <button type="button" id="btn-export-csv" class="btn btn-light" title="匯出目前篩選結果為 CSV">
+            匯出 CSV
+          </button>
+          <button type="button" id="btn-config" class="btn btn-outline-light" title="設定 GAS API 網址">
+            設定 API
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 範例模式提示條 -->
+    <div id="demo-banner" class="demo-banner hidden" role="status">
+      <div class="demo-banner-inner">
+        <span>
+          目前為 <strong>預覽模式（範例資料）</strong>，尚未設定 Google 試算表 API 網址。
+          部署 <code>gas/ReportApi.gs</code> 後，點選右上角「設定 API」或在 <code>docs/config.js</code> 填入網址即可即時同步「表單回應 1」。
+        </span>
+        <button type="button" id="btn-demo-config" class="btn btn-sm btn-primary">立即設定 API</button>
+      </div>
+    </div>
+
+    <!-- 錯誤提示條 -->
+    <div id="error-banner" class="error-banner hidden" role="alert">
+      <div class="demo-banner-inner">
+        <span id="error-text"></span>
+        <button type="button" id="btn-retry" class="btn btn-sm btn-danger">重試</button>
+      </div>
+    </div>
+
+    <!-- 主容器 -->
+    <main class="container">
+      <!-- 分頁導覽 -->
+      <nav class="tab-nav" aria-label="報表分頁">
+        <button type="button" class="tab-btn active" data-tab="overview">
+          <span class="tab-label">總表和支出細項</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="monthly">
+          <span class="tab-label">月報表和總表圖示</span>
+        </button>
+        <button type="button" class="tab-btn" data-tab="list">
+          <span class="tab-label">資料筆數與明細</span>
+          <span id="tab-list-count" class="tab-count">0</span>
+        </button>
+      </nav>
+
+      <!-- 全域控制列：內轉開關 + 日期範圍 -->
+      <section class="control-card" aria-label="篩選與統計選項">
+        <!-- 第一列：內轉開關（獨立顯眼） -->
+        <div class="control-row internal-row">
+          <label class="switch-label" for="toggle-exclude-internal">
+            <input type="checkbox" id="toggle-exclude-internal" checked />
+            <span class="switch-slider" aria-hidden="true"></span>
+            <span class="switch-text">
+              <strong>排除內轉帳目</strong>（備註為「內」或「內轉」）
+            </span>
+          </label>
+          <div id="internal-summary" class="internal-summary"></div>
+        </div>
+
+        <!-- 第二列：日期模式與快速範圍 -->
+        <div class="control-row filter-row">
+          <div class="preset-group" role="group" aria-label="快速日期篩選">
+            <button type="button" class="chip active" data-preset="all">全部期間</button>
+            <button type="button" class="chip" data-preset="30d">近 30 天</button>
+            <button type="button" class="chip" data-preset="3m">近 3 個月</button>
+            <button type="button" class="chip" data-preset="1y">近 1 年</button>
+            <button type="button" class="chip" data-preset="ytd">今年</button>
+            <button type="button" class="chip" data-preset="manual">自訂日期</button>
+            <button type="button" class="chip" data-preset="lastn">最近 N 期</button>
+          </div>
+
+          <!-- 自訂日期範圍 (Manual) -->
+          <div id="manual-controls" class="inline-inputs hidden">
+            <label class="input-field">
+              <span>起</span>
+              <input type="date" id="input-start-date" />
+            </label>
+            <label class="input-field">
+              <span>迄</span>
+              <input type="date" id="input-end-date" />
+            </label>
+          </div>
+
+          <!-- 最近 N 期 (LastN — 相容原本 Looker Studio 參數) -->
+          <div id="lastn-controls" class="inline-inputs hidden">
+            <label class="input-field">
+              <span>最近</span>
+              <input type="number" id="input-n-value" min="1" max="999" value="1" class="input-sm" />
+            </label>
+            <label class="input-field">
+              <span>單位</span>
+              <select id="select-period-unit">
+                <option value="day">天</option>
+                <option value="week">周</option>
+                <option value="calendar_week">日曆周</option>
+                <option value="month">月</option>
+                <option value="year" selected>年</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="filter-right">
+            <span id="active-range-label" class="range-badge">全部期間</span>
+            <button type="button" id="btn-reset-filters" class="btn btn-ghost btn-sm">重設</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 分頁 1：總表和支出細項 ================= -->
+      <section id="panel-overview" class="tab-panel active">
+        <!-- 5 張核心統計卡 -->
+        <div class="kpi-grid" aria-label="財務總覽指標">
+          <article class="kpi-card kpi-loan">
+            <div class="kpi-title">借款總額</div>
+            <div id="kpi-loan" class="kpi-value">0</div>
+            <div id="kpi-loan-sub" class="kpi-sub">0 筆</div>
+          </article>
+          <article class="kpi-card kpi-income">
+            <div class="kpi-title">金額收入</div>
+            <div id="kpi-income" class="kpi-value">0</div>
+            <div id="kpi-income-sub" class="kpi-sub">0 筆</div>
+          </article>
+          <article class="kpi-card kpi-expense">
+            <div class="kpi-title">金額支出</div>
+            <div id="kpi-expense" class="kpi-value">0</div>
+            <div id="kpi-expense-sub" class="kpi-sub">0 筆</div>
+          </article>
+          <article class="kpi-card kpi-balance">
+            <div class="kpi-title">餘額（收入 − 支出）</div>
+            <div id="kpi-balance" class="kpi-value">0</div>
+            <div id="kpi-balance-sub" class="kpi-sub">不含借款</div>
+          </article>
+          <article class="kpi-card kpi-balance-loan">
+            <div class="kpi-title">含借款餘額</div>
+            <div id="kpi-balance-loan" class="kpi-value">0</div>
+            <div id="kpi-balance-loan-sub" class="kpi-sub">餘額 ＋ 借款總額</div>
+          </article>
+        </div>
+
+        <!-- 支出明細區塊 -->
+        <section class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">支出細項</h2>
+              <p class="panel-desc">依時間與備註檢視每一筆支出，支援依分類（息／區／內）與對象篩選</p>
+            </div>
+            <div class="panel-tools">
+              <input type="search" id="expense-search" class="search-input" placeholder="搜尋姓名、備註、填表人..." />
+              <div class="segmented" role="group" aria-label="支出表格檢視模式">
+                <button type="button" class="seg-btn active" data-exp-view="table">明細表</button>
+                <button type="button" class="seg-btn" data-exp-view="pivot">姓名樞紐</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 支出分類膠囊 -->
+          <div id="expense-tag-bar" class="tag-bar"></div>
+
+          <!-- 支出明細表（預設） -->
+          <div id="expense-table-wrap" class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="col-date">時間戳記</th>
+                  <th class="col-name">姓名 / 對象</th>
+                  <th class="col-tag">分類</th>
+                  <th class="col-num">支出金額</th>
+                  <th class="col-note">備註</th>
+                  <th class="col-filler">填表人</th>
+                </tr>
+              </thead>
+              <tbody id="expense-tbody"></tbody>
+              <tfoot id="expense-tfoot"></tfoot>
+            </table>
+          </div>
+
+          <!-- 支出姓名樞紐表（對照原本 Looker Studio 樞紐） -->
+          <div id="expense-pivot-wrap" class="table-wrap hidden">
+            <table class="data-table pivot-table" id="expense-pivot-table"></table>
+          </div>
+        </section>
+
+        <!-- 下方圖表雙欄 -->
+        <div class="chart-grid-2">
+          <section class="panel-card">
+            <div class="panel-header compact">
+              <div>
+                <h2 class="panel-title">收支金額趨勢（依月份）</h2>
+                <p class="panel-desc">取代原 Looker Studio 下方嵌入圖表，即時互動檢視每月收入與支出</p>
+              </div>
+            </div>
+            <div class="chart-box">
+              <canvas id="chart-overview-trend"></canvas>
+            </div>
+          </section>
+
+          <section class="panel-card">
+            <div class="panel-header compact">
+              <div>
+                <h2 class="panel-title">支出對象統計（前 10 名）</h2>
+                <p class="panel-desc">依姓名加總目前篩選期間內的支出金額</p>
+              </div>
+            </div>
+            <div class="chart-box">
+              <canvas id="chart-expense-by-name"></canvas>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ================= 分頁 2：月報表和總表圖示 ================= -->
+      <section id="panel-monthly" class="tab-panel">
+        <div class="chart-grid-2">
+          <section class="panel-card">
+            <div class="panel-header compact">
+              <div>
+                <h2 class="panel-title">統計表總計圖示</h2>
+                <p class="panel-desc">即時呈現收入、支出、借款總額與含借款餘額對照</p>
+              </div>
+            </div>
+            <div class="chart-box">
+              <canvas id="chart-monthly-summary"></canvas>
+            </div>
+          </section>
+
+          <section class="panel-card">
+            <div class="panel-header compact">
+              <div>
+                <h2 class="panel-title">各月收支與累計含借款餘額</h2>
+                <p class="panel-desc">柱狀為當月收入／支出，折線為累計含借款餘額</p>
+              </div>
+            </div>
+            <div class="chart-box">
+              <canvas id="chart-monthly-flow"></canvas>
+            </div>
+          </section>
+        </div>
+
+        <section class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">月度財務彙總表</h2>
+              <p class="panel-desc">點擊任一月份列，可直接跳轉至「資料筆數與明細」檢視該月所有紀錄</p>
+            </div>
+            <div class="panel-tools">
+              <label class="checkbox-inline">
+                <input type="checkbox" id="toggle-monthly-respect-date" />
+                <span>套用上方日期篩選（取消則顯示全部月份）</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>月份顯示</th>
+                  <th class="col-num">筆數</th>
+                  <th class="col-num">金額收入</th>
+                  <th class="col-num">金額支出</th>
+                  <th class="col-num">借款總額</th>
+                  <th class="col-num">當月含借款餘額</th>
+                  <th class="col-num">累計含借款餘額</th>
+                </tr>
+              </thead>
+              <tbody id="monthly-tbody"></tbody>
+              <tfoot id="monthly-tfoot"></tfoot>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <!-- ================= 分頁 3：資料筆數與明細 ================= -->
+      <section id="panel-list" class="tab-panel">
+        <!-- 筆數摘要卡 -->
+        <div id="count-strip" class="count-strip" aria-label="各類資料筆數統計"></div>
+
+        <section class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2 class="panel-title">每筆資料完整清單</h2>
+              <p id="list-subtitle" class="panel-desc">顯示表單回應 1 的所有欄位明細</p>
+            </div>
+            <div class="panel-tools wrap">
+              <input type="search" id="list-search" class="search-input" placeholder="搜尋姓名、備註、填表人、收據..." />
+              <select id="list-type-filter" class="select-input" aria-label="收支類型篩選">
+                <option value="all">全部類型</option>
+                <option value="income">僅收入</option>
+                <option value="expense">僅支出</option>
+                <option value="loan">僅借款</option>
+                <option value="internal">僅內轉（含已排除）</option>
+              </select>
+              <select id="list-status-filter" class="select-input" aria-label="收款與單據狀態">
+                <option value="all">全部狀態</option>
+                <option value="confirmed">已確認收款</option>
+                <option value="unconfirmed">未確認收款</option>
+                <option value="has_receipt">有收據</option>
+                <option value="has_cert">有感謝狀</option>
+              </select>
+              <select id="list-sort" class="select-input" aria-label="排序方式">
+                <option value="date_desc">時間：新 → 舊</option>
+                <option value="date_asc">時間：舊 → 新</option>
+                <option value="amount_desc">金額：高 → 低</option>
+                <option value="amount_asc">金額：低 → 高</option>
+              </select>
+              <select id="list-page-size" class="select-input" aria-label="每頁筆數">
+                <option value="50">每頁 50 筆</option>
+                <option value="100">每頁 100 筆</option>
+                <option value="200">每頁 200 筆</option>
+                <option value="0">顯示全部</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="list-month-chip-wrap" class="active-filter-bar hidden"></div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="col-idx">#</th>
+                  <th class="col-date">時間戳記</th>
+                  <th>收入/支出</th>
+                  <th>姓名</th>
+                  <th class="col-num">金額</th>
+                  <th class="col-num">借款金</th>
+                  <th>填表人</th>
+                  <th class="col-note">備註</th>
+                  <th>確認收款</th>
+                  <th>收據</th>
+                  <th>感謝狀</th>
+                </tr>
+              </thead>
+              <tbody id="list-tbody"></tbody>
+              <tfoot id="list-tfoot"></tfoot>
+            </table>
+          </div>
+
+          <div id="list-pagination" class="pagination-bar"></div>
+        </section>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>捐款統計獨立報表 · 資料來源：Google Sheets（表單回應 1）</span>
+    </footer>
+  </div>
+
+  <!-- 設定 GAS API 彈窗 -->
+  <div id="config-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="config-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="config-modal-title">設定 Google Apps Script API</h3>
+        <button type="button" id="btn-close-modal" class="btn-icon" aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-help">
+          請貼上部署 <code>gas/ReportApi.gs</code> 後取得的網頁應用程式網址（結尾通常為 <code>/exec</code>）。
+          設定會保存在此瀏覽器，日後若要讓所有人直接連線，請同步填入 <code>docs/config.js</code>。
+        </p>
+        <label class="form-group">
+          <span>GAS Web App 網址</span>
+          <input type="url" id="input-api-url" placeholder="https://script.google.com/macros/s/.../exec" />
+        </label>
+        <label class="form-group">
+          <span>API Token（選填，若未在 GAS 設定可留空）</span>
+          <input type="text" id="input-api-token" placeholder="留空表示不啟用驗證" />
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="btn-use-demo" class="btn btn-ghost">切回預覽資料</button>
+        <div class="modal-footer-right">
+          <button type="button" id="btn-cancel-modal" class="btn btn-light">取消</button>
+          <button type="button" id="btn-save-api" class="btn btn-primary">儲存並載入</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 通知 -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
