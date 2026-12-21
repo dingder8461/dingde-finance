@@ -7,7 +7,7 @@
 window.DONATION_CONFIG = {
   REPORT_TITLE: '捐款統計報表',
   REPORT_SUBTITLE: '表單回應 1 即時統計',
-  GAS_API_URL: 'https://script.google.com/macros/s/AKfycbzZmW6cavZRnW_sAdd7uP_ms8zXwgpf9LNU2LwrP4O403W7eBJvrhBNPItlfFA1TvJHpg/exec',
+  GAS_API_URL: 'https://script.google.com/macros/s/AKfycbyPDGx0vbv1D_P54iYnauf2Uu8zgFYUEvnCj7IVqY5R7Jonpl8jGpqVEy5SZmF1KeQCdQ/exec',
   API_TOKEN: '',
   // 預設開啟「排除內轉（備註含『內』）」，避免 A 轉 B 內轉導致總額重複計算
   DEFAULT_EXCLUDE_INTERNAL: true
