@@ -122,14 +122,16 @@
     return '一般支出';
   }
 
+  function isAnonymousName(name) {
+    const s = String(name || '').trim();
+    if (!s) return false;
+    return s === '匿名' || /[-－—–]\s*[暱匿]/.test(s);
+  }
+
   function maskAnonymousName(name) {
     const s = String(name || '').trim();
     if (!s) return '';
-    // 姓名加上 -暱（相容全形 －暱、-匿、-匿名）時去掉姓名，顯示為「匿名」
-    if (/[-－—–]\s*[暱匿]/.test(s)) {
-      return '匿名';
-    }
-    return s;
+    return isAnonymousName(s) ? '匿名' : s;
   }
 
   function isTruthyConfirmed(val) {
@@ -153,9 +155,10 @@
       month = date.slice(0, 7);
     }
 
-    const name = maskAnonymousName(raw.name);
+    const isAnonymous = isAnonymousName(raw.name);
+    const name = isAnonymous ? '匿名' : String(raw.name || '').trim();
     const filler = String(raw.filler || '').trim();
-    const note = String(raw.note || '').trim();
+    const note = isAnonymous ? '' : String(raw.note || '').trim();
     const confirmed = String(raw.confirmed || '').trim();
     const loanFlag = String(raw.loanFlag || '').trim();
     const type = String(raw.type || '').trim();

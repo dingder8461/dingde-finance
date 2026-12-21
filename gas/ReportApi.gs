@@ -19,7 +19,7 @@ const DONATION_REPORT_CFG = {
   DEFAULT_SHEET_NAME: '表單回應 1',
   TZ: 'Asia/Taipei',
   CACHE_TTL_SECONDS: 60,
-  CACHE_KEY: 'dr_donation_report_v4',
+  CACHE_KEY: 'dr_donation_report_v5',
   HEADER_MAP: {
     timestamp: ['時間戳記', '日期', '時間', 'Timestamp'],
     name: ['姓名', '捐款人', '對象', '名稱'],
@@ -179,13 +179,14 @@ function dr_getDonationData_(forceRefresh) {
     const parsedTime = dr_parseTimestamp_(rawTs, dispTs);
 
     const rawName = dr_getCellText_(disp, colIdx.name);
-    const name = dr_maskAnonymousName_(rawName);
+    const isAnonymous = dr_isAnonymousName_(rawName);
+    const name = isAnonymous ? '匿名' : rawName;
     const amount = dr_parseAmount_(
       colIdx.amount >= 0 ? row[colIdx.amount] : '',
       colIdx.amount >= 0 ? disp[colIdx.amount] : ''
     );
     const filler = dr_getCellText_(disp, colIdx.filler);
-    const note = dr_getCellText_(disp, colIdx.note);
+    const note = isAnonymous ? '' : dr_getCellText_(disp, colIdx.note);
     const confirmed = dr_getCellText_(disp, colIdx.confirmed);
     const loanFlag = dr_getCellText_(disp, colIdx.loan);
     const loan = dr_parseAmount_(
@@ -295,14 +296,17 @@ function dr_getCellText_(dispRow, index) {
   return String(dispRow[index] || '').trim();
 }
 
+function dr_isAnonymousName_(name) {
+  const s = String(name || '').trim();
+  if (!s) return false;
+  // 姓名加上 -暱（相容全形 －暱、-匿、-匿名、前後空白）或本身為「匿名」
+  return s === '匿名' || /[-－—–]\s*[暱匿]/.test(s);
+}
+
 function dr_maskAnonymousName_(name) {
   const s = String(name || '').trim();
   if (!s) return '';
-  // 姓名加上 -暱（相容全形 －暱、-匿、-匿名、前後空白）時去掉真名，改顯示「匿名」
-  if (/[-－—–]\s*[暱匿]/.test(s)) {
-    return '匿名';
-  }
-  return s;
+  return dr_isAnonymousName_(s) ? '匿名' : s;
 }
 
 function dr_parseAmount_(rawVal, dispVal) {
