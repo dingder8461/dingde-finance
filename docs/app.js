@@ -122,6 +122,16 @@
     return '一般支出';
   }
 
+  function maskAnonymousName(name) {
+    const s = String(name || '').trim();
+    if (!s) return '';
+    // 姓名加上 -暱（相容全形 －暱、-匿、-匿名）時去掉姓名，顯示為「匿名」
+    if (/[-－—–]\s*[暱匿]/.test(s)) {
+      return '匿名';
+    }
+    return s;
+  }
+
   function isTruthyConfirmed(val) {
     const s = String(val || '').trim().toLowerCase();
     if (!s) return false;
@@ -143,7 +153,7 @@
       month = date.slice(0, 7);
     }
 
-    const name = String(raw.name || '').trim();
+    const name = maskAnonymousName(raw.name);
     const filler = String(raw.filler || '').trim();
     const note = String(raw.note || '').trim();
     const confirmed = String(raw.confirmed || '').trim();
