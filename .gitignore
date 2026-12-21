@@ -2,3 +2,6 @@
 Thumbs.db
 desktop.ini
 *.log
+.clasp.json
+gas/.clasp.json
+gas/程式碼.*
